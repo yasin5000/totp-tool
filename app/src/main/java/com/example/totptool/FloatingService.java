@@ -13,7 +13,7 @@ public class FloatingService extends Service {
     private WindowManager wm;
     private WindowManager.LayoutParams params;
     private LinearLayout root, panel;
-    private Button bubble, passButton;
+    private Button bubble, passButton, icon;
     private EditText input;
     private TextView codeView, timerView;
     private byte[] key;
@@ -50,7 +50,8 @@ public class FloatingService extends Service {
         wm = getSystemService(WindowManager.class);
         params = new WindowManager.LayoutParams(-2, -2,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
         params.y = 300;
@@ -82,6 +83,16 @@ public class FloatingService extends Service {
         panel.addView(row(button("Copy", this::copy), button("Replace", this::replace),
                 button("Close", () -> expand(false))));
         passButton = button("PASS", this::fillPassword);
+        icon = button("\uD83D\uDD11", () -> expand(false));
+        icon.setVisibility(View.GONE);
+        drag(icon);
+        // a touch anywhere outside the floating tool shrinks it to the icon
+        root.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_OUTSIDE) hide();
+            return false;
+        });
+        root.addView(icon, new LinearLayout.LayoutParams(
+                (int) (56 * getResources().getDisplayMetrics().density), -2));
         root.addView(bubble);
         root.addView(passButton);
         root.addView(panel);
@@ -89,7 +100,15 @@ public class FloatingService extends Service {
         handler.post(tick);
     }
 
+    private void hide() {
+        expand(false);
+        bubble.setVisibility(View.GONE);
+        passButton.setVisibility(View.GONE);
+        icon.setVisibility(View.VISIBLE);
+    }
+
     private void expand(boolean open) {
+        icon.setVisibility(View.GONE);
         bubble.setVisibility(open ? View.GONE : View.VISIBLE);
         panel.setVisibility(open ? View.VISIBLE : View.GONE);
         passButton.setVisibility(open ? View.GONE : View.VISIBLE);
