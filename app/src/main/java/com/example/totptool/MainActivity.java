@@ -1,6 +1,10 @@
 package com.example.totptool;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -28,48 +32,79 @@ public class MainActivity extends Activity {
         }
     };
 
+    private ValueAnimator background;
+    private ProgressBar progress;
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(32, 32, 32, 32);
-        Button add = new Button(this);
-        add.setText("+ Add account");
-        add.setOnClickListener(v -> showAdd());
-        Button floating = new Button(this);
-        floating.setText("Start floating tool");
-        floating.setOnClickListener(v -> startFloating());
-        Button stopFloating = new Button(this);
-        stopFloating.setText("Stop floating tool");
-        stopFloating.setOnClickListener(v -> stopService(new Intent(this, FloatingService.class)));
-        EditText pass = new EditText(this);
-        pass.setHint("Password");
+        int pad = Ui.dp(this, 16);
+        root.setPadding(pad, pad, pad, pad);
+
+        TextView title = Ui.text(this, "TOTP TOOL PRO", 28, Color.WHITE);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setLetterSpacing(0.08f);
+        title.setShadowLayer(24, 0, 0, Ui.CYAN);
+        root.addView(title);
+        root.addView(Ui.text(this, "Codes  \u2022  Password  \u2022  Sheet sender", 13, Ui.MUTED));
+
+        LinearLayout floatCard = section(root, "Floating tool", 0);
+        Ui.add(floatCard, Ui.button(this, "Start floating tool", this::startFloating));
+        Ui.add(floatCard, Ui.button(this, "Stop floating tool",
+                () -> stopService(new Intent(this, FloatingService.class))));
+
+        LinearLayout sheetCard = section(root, "Google Sheet", 1);
+        EditText link = Ui.input(this, "Paste Apps Script link (.../exec)");
+        link.setText(Sheet.url(this));
+        Ui.add(sheetCard, link);
+        Ui.add(sheetCard, Ui.button(this, "Save sheet link", () -> {
+            String u = link.getText().toString().trim();
+            if (!Sheet.validUrl(u)) { toast("Use the script.google.com link ending in /exec"); return; }
+            getSharedPreferences("sheet", 0).edit().putString("url", u).apply();
+            toast("Saved");
+        }));
+        TextView count = Ui.text(this, "", 15, Color.WHITE);
+        Ui.add(sheetCard, count);
+        showCount(count);
+        LinearLayout change = new LinearLayout(this);
+        change.addView(Ui.button(this, "- Remove SEND", () -> setButtons(count, -1)),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        change.addView(Ui.button(this, "+ Add SEND", () -> setButtons(count, 1)),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        Ui.add(sheetCard, change);
+
+        LinearLayout passCard = section(root, "Password", 2);
+        EditText pass = Ui.input(this, "Password");
         pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         try { pass.setText(Store.get(this, "password", "")); }
         catch (Exception e) { toast("Could not read saved password"); }
-        Button savePass = new Button(this);
-        savePass.setText("Save password");
-        savePass.setOnClickListener(v -> {
+        Ui.add(passCard, pass);
+        Ui.add(passCard, Ui.button(this, "Save password", () -> {
             try { Store.put(this, "password", pass.getText().toString()); toast("Saved"); }
             catch (Exception e) { toast("Save failed"); }
-        });
-        Button access = new Button(this);
-        access.setText("Enable PASS auto paste");
-        access.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        timer = new TextView(this);
+        }));
+        Ui.add(passCard, Ui.button(this, "Enable PASS auto paste",
+                () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+
+        LinearLayout codeCard = section(root, "Authenticator", 3);
+        Button add = Ui.button(this, "+ Add account", this::showAdd);
+        Ui.add(codeCard, add);
+        timer = Ui.text(this, "", 13, Ui.MUTED);
+        Ui.add(codeCard, timer);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(30000);
+        progress.setProgressTintList(ColorStateList.valueOf(Ui.CYAN));
+        Ui.add(codeCard, progress);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        root.addView(add);
-        root.addView(floating);
-        root.addView(stopFloating);
-        root.addView(pass);
-        root.addView(savePass);
-        root.addView(access);
-        root.addView(timer);
-        root.addView(list);
+        Ui.add(codeCard, list);
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
+        scroll.setFillViewport(true);
         scroll.addView(root);
+        background = Ui.aurora(scroll);
         setContentView(scroll);
         try {
             accounts = new JSONArray(Store.load(this));
@@ -79,8 +114,34 @@ public class MainActivity extends Activity {
         }
     }
 
-    @Override protected void onResume() { super.onResume(); handler.post(tick); }
-    @Override protected void onPause() { super.onPause(); handler.removeCallbacks(tick); }
+    private LinearLayout section(LinearLayout root, String name, int order) {
+        LinearLayout card = Ui.card(this);
+        TextView t = Ui.text(this, name, 18, Ui.CYAN);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(t);
+        Ui.add(root, card);
+        Ui.enter(card, order);
+        return card;
+    }
+
+    private void showCount(TextView t) {
+        int n = Sheet.buttons(this);
+        t.setText("SEND buttons: " + n + "  (columns A to " + Sheet.letter(n) + ")");
+    }
+
+    private void setButtons(TextView t, int change) {
+        int n = Math.max(1, Math.min(10, Sheet.buttons(this) + change));
+        getSharedPreferences("sheet", 0).edit().putInt("buttons", n).apply();
+        showCount(t);
+        toast("Restart the floating tool to apply");
+    }
+
+    @Override protected void onResume() { super.onResume(); background.start(); handler.post(tick); }
+    @Override protected void onPause() {
+        super.onPause();
+        background.cancel();
+        handler.removeCallbacks(tick);
+    }
 
     private void startFloating() {
         if (!Settings.canDrawOverlays(this)) {
@@ -98,15 +159,17 @@ public class MainActivity extends Activity {
 
     private void render() {
         long now = System.currentTimeMillis() / 1000;
+        progress.setProgress((int) (30000 - System.currentTimeMillis() % 30000), true);
         timer.setText("New code in " + (30 - now % 30) + "s  (tap = copy, hold = delete)");
         list.removeAllViews();
         for (int i = 0; i < accounts.length(); i++) {
             final int index = i;
             JSONObject a = accounts.optJSONObject(i);
             String code = Totp.code(Totp.decode(a.optString("secret")), now, 6);
-            TextView row = new TextView(this);
-            row.setTextSize(28);
-            row.setPadding(0, 24, 0, 24);
+            TextView row = Ui.text(this, "", 26, Color.WHITE);
+            row.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            row.setBackground(Ui.shape(this, 16, 0xFF0C1228, 0xFF17204A));
+            row.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
             row.setText(a.optString("name") + "\n" + code);
             row.setOnClickListener(v -> {
                 getSystemService(ClipboardManager.class)
@@ -119,7 +182,7 @@ public class MainActivity extends Activity {
                         .setNegativeButton("Cancel", null).show();
                 return true;
             });
-            list.addView(row);
+            Ui.add(list, row);
         }
     }
 

@@ -5,6 +5,7 @@ import android.content.*;
 import android.content.pm.ServiceInfo;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
@@ -12,7 +13,8 @@ import android.widget.*;
 public class FloatingService extends Service {
     private WindowManager wm;
     private WindowManager.LayoutParams params;
-    private LinearLayout root, panel;
+    private LinearLayout root, panel, sends;
+    private boolean sending;
     private Button bubble, passButton, icon;
     private EditText input;
     private TextView codeView, timerView;
@@ -63,15 +65,11 @@ public class FloatingService extends Service {
 
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(Color.rgb(30, 30, 30));
+        panel.setBackground(Ui.shape(this, 22, 0xF20B1024, 0xF2241452));
         panel.setPadding(24, 24, 24, 24);
         panel.setVisibility(View.GONE);
 
-        input = new EditText(this);
-        input.setHint("Paste secret key");
-        input.setTextColor(Color.WHITE);
-        input.setHintTextColor(Color.GRAY);
-        input.setSingleLine(true);
+        input = Ui.input(this, "Paste secret key");
         codeView = text(34);
         timerView = text(16);
 
@@ -96,6 +94,13 @@ public class FloatingService extends Service {
         root.addView(bubble);
         root.addView(passButton);
         root.addView(panel);
+        sends = new LinearLayout(this);
+        sends.setOrientation(LinearLayout.VERTICAL);
+        for (int c = 1; c <= Sheet.buttons(this); c++) {
+            final int column = c;
+            sends.addView(button("SEND " + c, () -> sendClipboard(column)));
+        }
+        root.addView(sends);
         wm.addView(root, params);
         handler.post(tick);
     }
@@ -104,7 +109,9 @@ public class FloatingService extends Service {
         expand(false);
         bubble.setVisibility(View.GONE);
         passButton.setVisibility(View.GONE);
+        sends.setVisibility(View.GONE);
         icon.setVisibility(View.VISIBLE);
+        Ui.enter(icon, 0);
     }
 
     private void expand(boolean open) {
@@ -112,11 +119,32 @@ public class FloatingService extends Service {
         bubble.setVisibility(open ? View.GONE : View.VISIBLE);
         panel.setVisibility(open ? View.VISIBLE : View.GONE);
         passButton.setVisibility(open ? View.GONE : View.VISIBLE);
+        if (sends != null) sends.setVisibility(open ? View.GONE : View.VISIBLE);
+        Ui.enter(open ? panel : bubble, 0);
         // focusable only while open, so the keyboard and clipboard work
         if (open) params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
         else params.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
         params.flags = open ? params.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL : params.flags;
         wm.updateViewLayout(root, params);
+    }
+
+    // Android only lets a focused window read the clipboard, so take focus briefly.
+    private void sendClipboard(int column) {
+        if (sending) return;
+        sending = true;
+        params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+        params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+        wm.updateViewLayout(root, params);
+        handler.postDelayed(() -> {
+            ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
+            String value = c == null || c.getItemCount() == 0 ? ""
+                    : c.getItemAt(0).coerceToText(this).toString().trim();
+            params.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            wm.updateViewLayout(root, params);
+            sending = false;
+            if (value.isEmpty()) toast("Copy something first");
+            else Sheet.send(this, column, value);
+        }, 300);
     }
 
     private void fillPassword() {
@@ -178,30 +206,26 @@ public class FloatingService extends Service {
             float x, y; int px, py; boolean moved;
             @Override public boolean onTouch(View view, MotionEvent e) {
                 if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                    Ui.press(view, e);
                     x = e.getRawX(); y = e.getRawY(); px = params.x; py = params.y; moved = false;
                 } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
                     int dx = (int) (e.getRawX() - x), dy = (int) (e.getRawY() - y);
                     if (Math.abs(dx) > 15 || Math.abs(dy) > 15) moved = true;
                     if (moved) { params.x = px + dx; params.y = py + dy; wm.updateViewLayout(root, params); }
-                } else if (e.getAction() == MotionEvent.ACTION_UP && !moved) {
-                    view.performClick();
+                } else if (e.getAction() == MotionEvent.ACTION_UP) {
+                    Ui.press(view, e);
+                    if (!moved) view.performClick();
                 }
                 return true;
             }
         });
     }
 
-    private Button button(String s, Runnable r) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setOnClickListener(v -> r.run());
-        return b;
-    }
+    private Button button(String s, Runnable r) { return Ui.button(this, s, r); }
     private TextView text(int size) {
-        TextView t = new TextView(this);
-        t.setTextSize(size);
-        t.setTextColor(Color.WHITE);
+        TextView t = Ui.text(this, "", size, Color.WHITE);
         t.setGravity(Gravity.CENTER);
+        t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         return t;
     }
     private LinearLayout row(View... views) {
@@ -212,7 +236,7 @@ public class FloatingService extends Service {
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     @Override public void onDestroy() {
-        handler.removeCallbacks(tick);
+        handler.removeCallbacksAndMessages(null);
         if (root != null) wm.removeView(root);
         super.onDestroy();
     }
