@@ -16,6 +16,14 @@ final class Sheet {
     static String url(Context c) { return c.getSharedPreferences("sheet", 0).getString("url", ""); }
     static int buttons(Context c) { return c.getSharedPreferences("sheet", 0).getInt("buttons", 3); }
 
+    /** For a facebook.com/profile.php?id=... link returns only the number, else the text unchanged. */
+    static String clean(String text) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "^(?:https?://)?(?:[a-z0-9-]+\\.)?facebook\\.com/profile\\.php\\?(?:[^\\s#]*&)?id=(\\d+)(?:[&#/]\\S*)?$",
+                java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text.trim());
+        return m.matches() ? m.group(1) : text;
+    }
+
     static String letter(int column) {
         return String.valueOf((char) ('A' + column - 1));
     }
@@ -32,7 +40,7 @@ final class Sheet {
                 h.setConnectTimeout(15000);
                 h.setReadTimeout(20000);
                 h.setDoOutput(true);
-                String body = "column=" + column + "&value=" + URLEncoder.encode(value, "UTF-8");
+                String body = "column=" + column + "&value=" + URLEncoder.encode(clean(value), "UTF-8");
                 try (OutputStream o = h.getOutputStream()) { o.write(body.getBytes("UTF-8")); }
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(h.getInputStream(), "UTF-8"))) {
                     String line = r.readLine();
