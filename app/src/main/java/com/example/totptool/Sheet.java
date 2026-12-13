@@ -28,7 +28,10 @@ final class Sheet {
         return String.valueOf((char) ('A' + column - 1));
     }
 
-    static void send(Context c, int column, String value) {
+    static void send(Context c, int column, String value) { send(c, column, value, null); }
+
+    /** onSaved runs on the main thread only when the sheet confirmed the value. */
+    static void send(Context c, int column, String value, Runnable onSaved) {
         Context app = c.getApplicationContext();
         String url = url(app);
         if (!validUrl(url)) { toast(app, "Save the sheet link in the app first"); return; }
@@ -53,7 +56,11 @@ final class Sheet {
                 result = "No reply. Check internet and the sheet";
             }
             String message = result;
-            new Handler(Looper.getMainLooper()).post(() -> toast(app, message));
+            boolean ok = result.startsWith("Saved");
+            new Handler(Looper.getMainLooper()).post(() -> {
+                toast(app, message);
+                if (ok && onSaved != null) onSaved.run();
+            });
         }).start();
     }
 

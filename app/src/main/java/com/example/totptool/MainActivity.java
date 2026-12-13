@@ -34,7 +34,12 @@ public class MainActivity extends Activity {
 
     private ValueAnimator background;
     private ProgressBar progress;
-    private TextView poolLeft;
+    private TextView poolLeft, recoveryView;
+
+    private void showRecovery() {
+        String m = Names.recovery(this);
+        recoveryView.setText(m.isEmpty() ? "(none yet)" : m);
+    }
 
     private void showPool() {
         int n = Store.poolCount(this);
@@ -118,6 +123,16 @@ public class MainActivity extends Activity {
             toast("Reset");
         }));
         Ui.add(nameCard, used);
+        Ui.add(nameCard, Ui.text(this, "Recovery mail (last mail saved to the sheet)", 13, Ui.MUTED));
+        recoveryView = Ui.text(this, "", 16, Color.WHITE);
+        Ui.add(nameCard, recoveryView);
+        Ui.add(nameCard, Ui.button(this, "Copy recovery mail", () -> {
+            String m = Names.recovery(this);
+            if (m.isEmpty()) { toast("No recovery mail yet"); return; }
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("recovery", m));
+            toast("Copied");
+        }));
+        showRecovery();
 
         LinearLayout sheetCard = section(root, "Google Sheet", 3);
         EditText link = Ui.input(this, "Paste Apps Script link (.../exec)");
@@ -225,7 +240,7 @@ public class MainActivity extends Activity {
         toast("Restart the floating tool to apply");
     }
 
-    @Override protected void onResume() { super.onResume(); showPool(); background.start(); handler.post(tick); }
+    @Override protected void onResume() { super.onResume(); showPool(); showRecovery(); background.start(); handler.post(tick); }
     @Override protected void onPause() {
         super.onPause();
         background.cancel();

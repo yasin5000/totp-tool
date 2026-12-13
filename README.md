@@ -28,3 +28,16 @@ URL টা কাউকে দেবেন না, GitHub এও রাখবে
 
 ## Gmail
 GENERATE GMAIL = নতুন unique gmail address বানিয়ে auto copy (একবার হলে আর হবে না)। PASTE GMAIL = শেষ বানানো address focused box এ বসায়। Reset used names চাপলে নাম ও gmail দুটোর history মুছে যায়।
+
+## Update করলে data থাকবে
+এই version থেকে APK সবসময় একই key দিয়ে sign হয় (app/totp.keystore)। তাই পরের বার `adb install -r app-debug.apk` দিলে saved data মুছবে না।
+শুধু এই প্রথমবার আগের app uninstall করতে হবে। repository private রাখুন।
+
+## Gmail pending
+GENERATE GMAIL চাপলে address copy হয় ও Pending box আসে। Yes চাপলে SEND বাটনগুলো highlight হয়; যে SEND নম্বরে চাপবেন সেই column এ address যাবে। No চাপলে pending বাদ।
+
+## Recovery mail
+যে mail sheet এ সফলভাবে save হয় (Yes → SEND), সেটা app এ Recovery mail হিসেবে জমা থাকে (পরেরটা এলে বদলে যায়)। floating এ COPY RECOVERY চাপলে copy হয়।
+
+## ছোট floating layout
+floating এর button গুলো ছোট ও দুই কলামে সাজানো (SEND তিন কলামে), তাই অনেক কম জায়গা নেয়। লেবেল: NAME, GMAIL, PASTE MAIL, PASTE, RECOVERY, COPY PASS, PASTE PASS, PASS, OTP।

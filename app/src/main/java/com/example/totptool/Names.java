@@ -84,6 +84,9 @@ final class Names {
         return name;
     }
 
+    static String recovery(Context c) { return prefs(c).getString("recovery", ""); }
+    static void setRecovery(Context c, String m) { prefs(c).edit().putString("recovery", m).apply(); }
+
     static int usedMailCount(Context c) { return prefs(c).getStringSet("usedMail", new HashSet<>()).size(); }
     static void resetMail(Context c) { prefs(c).edit().remove("usedMail").apply(); }
     static String lastMail(Context c) { return prefs(c).getString("lastMail", ""); }

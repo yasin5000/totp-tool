@@ -15,7 +15,11 @@ public class FloatingService extends Service {
     private WindowManager.LayoutParams params;
     private LinearLayout root, panel, sends;
     private boolean sending;
-    private Button bubble, passButton, genButton, nameButton, pasteButton, copyPassButton, pastePassButton, mailButton, pasteMailButton, icon;
+    private Button bubble, passButton, genButton, nameButton, pasteButton, copyPassButton, pastePassButton, mailButton, pasteMailButton, recoveryButton, icon, yesButton, noButton;
+    private LinearLayout pendingBox, grid;
+    private TextView pendingText;
+    private String pendingMail;
+    private boolean choosing;
     private EditText input;
     private TextView codeView, timerView;
     private byte[] key;
@@ -82,10 +86,11 @@ public class FloatingService extends Service {
                 button("Close", () -> expand(false))));
         passButton = button("PASS", this::fillPassword);
         genButton = button("OTP", this::quickGenerate);
-        nameButton = button("GENERATE", this::generateName);
+        nameButton = button("NAME", this::generateName);
         pasteButton = button("PASTE", this::pasteClipboard);
-        mailButton = button("GENERATE GMAIL", this::generateGmail);
-        pasteMailButton = button("PASTE GMAIL", this::pasteGmail);
+        mailButton = button("GMAIL", this::generateGmail);
+        pasteMailButton = button("PASTE MAIL", this::pasteGmail);
+        recoveryButton = button("RECOVERY", this::copyRecovery);
         copyPassButton = button("COPY PASS", this::copyPoolPassword);
         pastePassButton = button("PASTE PASS", this::pastePoolPassword);
         icon = button("\uD83D\uDD11", () -> expand(false));
@@ -98,23 +103,24 @@ public class FloatingService extends Service {
         });
         root.addView(icon, new LinearLayout.LayoutParams(
                 (int) (56 * getResources().getDisplayMetrics().density), -2));
-        root.addView(bubble);
-        root.addView(passButton);
-        root.addView(nameButton);
-        root.addView(mailButton);
-        root.addView(pasteMailButton);
-        root.addView(copyPassButton);
-        root.addView(pastePassButton);
-        root.addView(pasteButton);
-        root.addView(genButton);
+        grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        root.addView(grid);
         root.addView(panel);
         sends = new LinearLayout(this);
         sends.setOrientation(LinearLayout.VERTICAL);
-        for (int c = 1; c <= Sheet.buttons(this); c++) {
-            final int column = c;
-            sends.addView(button("SEND " + c, () -> sendClipboard(column)));
-        }
-        root.addView(sends);
+        buildSends(false);
+        pendingBox = new LinearLayout(this);
+        pendingBox.setOrientation(LinearLayout.VERTICAL);
+        pendingBox.setBackground(Ui.shape(this, 16, 0xF20B1024, 0xF2241452));
+        pendingBox.setPadding(16, 16, 16, 16);
+        pendingText = text(13);
+        yesButton = button("Yes", this::pendingYes);
+        noButton = button("No", this::pendingNo);
+        pendingBox.addView(pendingText);
+        pendingBox.addView(row(yesButton, noButton));
+        pendingBox.setVisibility(View.GONE);
+        root.addView(pendingBox);
         wm.addView(root, params);
         setCollapsed(true);
         getSharedPreferences("floatbtn", 0).registerOnSharedPreferenceChangeListener(toggleListener);
@@ -122,21 +128,41 @@ public class FloatingService extends Service {
     }
 
     static final String[][] TOGGLES = {
-        {"code", "CODE (code panel)"}, {"generate", "GENERATE (name)"}, {"paste", "PASTE"},
-        {"copypass", "COPY PASS"}, {"pastepass", "PASTE PASS"}, {"pass", "PASS (saved password)"},
-        {"otp", "OTP"}, {"gmail", "GENERATE GMAIL"}, {"pastegmail", "PASTE GMAIL"}, {"send", "SEND buttons"}};
+        {"code", "CODE (code panel)"}, {"generate", "NAME (generate + copy)"},
+        {"gmail", "GMAIL (generate + copy)"}, {"pastegmail", "PASTE MAIL"},
+        {"paste", "PASTE"}, {"recovery", "RECOVERY (copy)"},
+        {"copypass", "COPY PASS"}, {"pastepass", "PASTE PASS"},
+        {"pass", "PASS (saved password)"}, {"otp", "OTP"}, {"send", "SEND buttons"}};
 
     private boolean on(String key) { return getSharedPreferences("floatbtn", 0).getBoolean(key, true); }
 
-    // Shows the collapsed buttons that are switched on in the app. With none on, a small key stays.
+    // Shows the collapsed buttons that are switched on in the app, two per row.
+    // With none on, a small key stays.
     private void setCollapsed(boolean show) {
-        View[] views = {bubble, nameButton, pasteButton, copyPassButton, pastePassButton, passButton, genButton, mailButton, pasteMailButton, sends};
-        boolean any = false;
-        for (int i = 0; i < views.length; i++) {
-            boolean v = show && on(TOGGLES[i][0]);
-            if (views[i] != null) views[i].setVisibility(v ? View.VISIBLE : View.GONE);
-            any |= v;
+        View[] views = {bubble, nameButton, mailButton, pasteMailButton, pasteButton, recoveryButton,
+                copyPassButton, pastePassButton, passButton, genButton, sends};
+        for (View v : views) {
+            if (v != null && v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
         }
+        grid.removeAllViews();
+        boolean any = false;
+        int n = 0;
+        LinearLayout line = null;
+        for (int i = 0; i < views.length - 1; i++) {
+            if (!show || !on(TOGGLES[i][0])) continue;
+            if (n % 2 == 0) { line = new LinearLayout(this); grid.addView(line); }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(2, 2, 2, 2);
+            line.addView(views[i], lp);
+            views[i].setVisibility(View.VISIBLE);
+            n++;
+            any = true;
+        }
+        boolean showSends = show && (on("send") || choosing);
+        grid.addView(sends);
+        sends.setVisibility(showSends ? View.VISIBLE : View.GONE);
+        any |= showSends;
+        if (pendingBox != null) pendingBox.setVisibility(show && pendingMail != null ? View.VISIBLE : View.GONE);
         if (show && !any) icon.setVisibility(View.VISIBLE);
     }
 
@@ -184,9 +210,48 @@ public class FloatingService extends Service {
         }, 300);
     }
 
+    private void buildSends(boolean highlight) {
+        sends.removeAllViews();
+        LinearLayout line = null;
+        for (int c = 1; c <= Sheet.buttons(this); c++) {
+            final int column = c;
+            if ((c - 1) % 3 == 0) { line = new LinearLayout(this); sends.addView(line); }
+            Button b = button((highlight ? "\u25B6 " : "") + "SEND " + c, () -> sendClipboard(column));
+            if (highlight) b.setBackground(Ui.shape(this, 12, Ui.PINK, Ui.VIOLET));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(2, 2, 2, 2);
+            line.addView(b, lp);
+        }
+    }
+
+    private void showPending() {
+        yesButton.setVisibility(choosing ? View.GONE : View.VISIBLE);
+        noButton.setText(choosing ? "Cancel" : "No");
+        pendingText.setText("Pending:\n" + pendingMail + "\n"
+                + (choosing ? "Tap the SEND number" : "Send to sheet?"));
+        buildSends(choosing);
+        setCollapsed(true);
+    }
+
+    private void pendingYes() { choosing = true; showPending(); }
+
+    private void pendingNo() {
+        pendingMail = null;
+        choosing = false;
+        buildSends(false);
+        setCollapsed(true);
+    }
+
     private void sendClipboard(int column) {
+        if (choosing && pendingMail != null) {
+            final String mail = pendingMail;
+            Sheet.send(this, column, mail, () -> Names.setRecovery(this, mail));
+            pendingNo();
+            return;
+        }
         readClipboard(value -> {
             if (value.isEmpty()) toast("Copy something first");
+            else if (value.matches("\\S+@\\S+")) Sheet.send(this, column, value, () -> Names.setRecovery(this, value));
             else Sheet.send(this, column, value);
         });
     }
@@ -233,6 +298,17 @@ public class FloatingService extends Service {
         String m = Names.gmail(this);
         if (m == null) { toast("Could not make a new address"); return; }
         getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("gmail", m));
+        toast(m + " copied");
+        pendingMail = m;
+        choosing = false;
+        showPending();
+    }
+
+    // Copies the last mail that was saved to the sheet.
+    private void copyRecovery() {
+        String m = Names.recovery(this);
+        if (m.isEmpty()) { toast("No recovery mail yet. Send a mail to the sheet first"); return; }
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("recovery", m));
         toast(m + " copied");
     }
 
@@ -350,7 +426,17 @@ public class FloatingService extends Service {
         });
     }
 
-    private Button button(String s, Runnable r) { return Ui.button(this, s, r); }
+    private Button button(String s, Runnable r) {
+        Button b = Ui.button(this, s, r);
+        b.setTextSize(11);
+        b.setSingleLine(true);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
+        return b;
+    }
     private TextView text(int size) {
         TextView t = Ui.text(this, "", size, Color.WHITE);
         t.setGravity(Gravity.CENTER);
