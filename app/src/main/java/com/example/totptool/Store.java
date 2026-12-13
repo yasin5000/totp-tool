@@ -47,4 +47,36 @@ final class Store {
         ci.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(p[0], Base64.NO_WRAP)));
         return new String(ci.doFinal(Base64.decode(p[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
     }
+
+    // Password pool: one password per line, encrypted. Used one by one, each use removes it.
+    static synchronized int poolCount(Context c) {
+        try { return poolList(c).size(); } catch (Exception e) { return -1; }
+    }
+
+    static synchronized void poolAdd(Context c, String lines) throws Exception {
+        java.util.List<String> l = poolList(c);
+        for (String x : lines.split("\\r?\\n")) if (!x.trim().isEmpty()) l.add(x.trim());
+        put(c, "pool", android.text.TextUtils.join("\n", l));
+    }
+
+    static synchronized void poolClear(Context c) throws Exception { put(c, "pool", ""); }
+
+    /** Next password without removing it, or null when the pool is empty. */
+    static synchronized String poolPeek(Context c) throws Exception {
+        java.util.List<String> l = poolList(c);
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** Removes the first password. Call it only after the password was really used. */
+    static synchronized void poolDrop(Context c) throws Exception {
+        java.util.List<String> l = poolList(c);
+        if (!l.isEmpty()) l.remove(0);
+        put(c, "pool", android.text.TextUtils.join("\n", l));
+    }
+
+    private static java.util.List<String> poolList(Context c) throws Exception {
+        java.util.List<String> l = new java.util.ArrayList<>();
+        for (String x : get(c, "pool", "").split("\n")) if (!x.isEmpty()) l.add(x);
+        return l;
+    }
 }

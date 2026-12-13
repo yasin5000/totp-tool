@@ -34,6 +34,12 @@ public class MainActivity extends Activity {
 
     private ValueAnimator background;
     private ProgressBar progress;
+    private TextView poolLeft;
+
+    private void showPool() {
+        int n = Store.poolCount(this);
+        poolLeft.setText(n < 0 ? "Could not read pool" : "Passwords left: " + n);
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -54,7 +60,45 @@ public class MainActivity extends Activity {
         Ui.add(floatCard, Ui.button(this, "Stop floating tool",
                 () -> stopService(new Intent(this, FloatingService.class))));
 
-        LinearLayout sheetCard = section(root, "Google Sheet", 1);
+        LinearLayout nameCard = section(root, "Name generator", 1);
+        Spinner country = new Spinner(this);
+        country.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Names.COUNTRIES));
+        country.setSelection(Math.max(0, java.util.Arrays.asList(Names.COUNTRIES).indexOf(Names.country(this))));
+        Spinner gender = new Spinner(this);
+        gender.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Names.GENDERS));
+        gender.setSelection(Math.max(0, java.util.Arrays.asList(Names.GENDERS).indexOf(Names.gender(this))));
+        Ui.add(nameCard, Ui.text(this, "Country", 13, Ui.MUTED));
+        nameCard.addView(country);
+        Ui.add(nameCard, Ui.text(this, "Gender", 13, Ui.MUTED));
+        nameCard.addView(gender);
+        TextView nameView = Ui.text(this, "", 20, Color.WHITE);
+        nameView.setTypeface(Typeface.DEFAULT_BOLD);
+        Ui.add(nameCard, nameView);
+        TextView used = Ui.text(this, "Used names: " + Names.usedCount(this), 13, Ui.MUTED);
+        Runnable save = () -> Names.choose(this, (String) country.getSelectedItem(), (String) gender.getSelectedItem());
+        AdapterView.OnItemSelectedListener listener = new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> p, android.view.View v, int i, long id) { save.run(); }
+            @Override public void onNothingSelected(AdapterView<?> p) { }
+        };
+        country.setOnItemSelectedListener(listener);
+        gender.setOnItemSelectedListener(listener);
+        Ui.add(nameCard, Ui.button(this, "Generate name (auto copy)", () -> {
+            save.run();
+            String n = Names.next(this);
+            if (n == null) { toast("All names used. Reset used names"); return; }
+            nameView.setText(n);
+            used.setText("Used names: " + Names.usedCount(this));
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("name", n));
+            toast("Copied");
+        }));
+        Ui.add(nameCard, Ui.button(this, "Reset used names", () -> {
+            Names.resetUsed(this);
+            used.setText("Used names: 0");
+            toast("Reset");
+        }));
+        Ui.add(nameCard, used);
+
+        LinearLayout sheetCard = section(root, "Google Sheet", 2);
         EditText link = Ui.input(this, "Paste Apps Script link (.../exec)");
         link.setText(Sheet.url(this));
         Ui.add(sheetCard, link);
@@ -74,7 +118,7 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0, -2, 1));
         Ui.add(sheetCard, change);
 
-        LinearLayout passCard = section(root, "Password", 2);
+        LinearLayout passCard = section(root, "Password", 3);
         EditText pass = Ui.input(this, "Password");
         pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         try { pass.setText(Store.get(this, "password", "")); }
@@ -87,7 +131,31 @@ public class MainActivity extends Activity {
         Ui.add(passCard, Ui.button(this, "Enable PASS auto paste",
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
 
-        LinearLayout codeCard = section(root, "Authenticator", 3);
+        LinearLayout poolCard = section(root, "Password pool", 4);
+        EditText pool = Ui.input(this, "Passwords, one per line");
+        pool.setSingleLine(false);
+        pool.setMinLines(3);
+        pool.setGravity(android.view.Gravity.TOP);
+        Ui.add(poolCard, pool);
+        poolLeft = Ui.text(this, "", 15, Color.WHITE);
+        Ui.add(poolCard, Ui.button(this, "Add to pool", () -> {
+            try {
+                Store.poolAdd(this, pool.getText().toString());
+                pool.setText("");
+                showPool();
+                toast("Added");
+            } catch (Exception e) { toast("Save failed"); }
+        }));
+        Ui.add(poolCard, Ui.button(this, "Clear pool", () ->
+                new AlertDialog.Builder(this).setMessage("Delete all passwords in the pool?")
+                        .setPositiveButton("Delete", (d, w) -> {
+                            try { Store.poolClear(this); showPool(); }
+                            catch (Exception e) { toast("Failed"); }
+                        }).setNegativeButton("Cancel", null).show()));
+        Ui.add(poolCard, poolLeft);
+        showPool();
+
+        LinearLayout codeCard = section(root, "Authenticator", 5);
         Button add = Ui.button(this, "+ Add account", this::showAdd);
         Ui.add(codeCard, add);
         timer = Ui.text(this, "", 13, Ui.MUTED);
@@ -136,7 +204,7 @@ public class MainActivity extends Activity {
         toast("Restart the floating tool to apply");
     }
 
-    @Override protected void onResume() { super.onResume(); background.start(); handler.post(tick); }
+    @Override protected void onResume() { super.onResume(); showPool(); background.start(); handler.post(tick); }
     @Override protected void onPause() {
         super.onPause();
         background.cancel();

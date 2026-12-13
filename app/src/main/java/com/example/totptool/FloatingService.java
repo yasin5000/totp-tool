@@ -15,7 +15,7 @@ public class FloatingService extends Service {
     private WindowManager.LayoutParams params;
     private LinearLayout root, panel, sends;
     private boolean sending;
-    private Button bubble, passButton, icon;
+    private Button bubble, passButton, genButton, nameButton, pasteButton, copyPassButton, pastePassButton, icon;
     private EditText input;
     private TextView codeView, timerView;
     private byte[] key;
@@ -81,6 +81,11 @@ public class FloatingService extends Service {
         panel.addView(row(button("Copy", this::copy), button("Replace", this::replace),
                 button("Close", () -> expand(false))));
         passButton = button("PASS", this::fillPassword);
+        genButton = button("OTP", this::quickGenerate);
+        nameButton = button("GENERATE", this::generateName);
+        pasteButton = button("PASTE", this::pasteClipboard);
+        copyPassButton = button("COPY PASS", this::copyPoolPassword);
+        pastePassButton = button("PASTE PASS", this::pastePoolPassword);
         icon = button("\uD83D\uDD11", () -> expand(false));
         icon.setVisibility(View.GONE);
         drag(icon);
@@ -93,6 +98,11 @@ public class FloatingService extends Service {
                 (int) (56 * getResources().getDisplayMetrics().density), -2));
         root.addView(bubble);
         root.addView(passButton);
+        root.addView(nameButton);
+        root.addView(copyPassButton);
+        root.addView(pastePassButton);
+        root.addView(pasteButton);
+        root.addView(genButton);
         root.addView(panel);
         sends = new LinearLayout(this);
         sends.setOrientation(LinearLayout.VERTICAL);
@@ -109,6 +119,11 @@ public class FloatingService extends Service {
         expand(false);
         bubble.setVisibility(View.GONE);
         passButton.setVisibility(View.GONE);
+        genButton.setVisibility(View.GONE);
+        nameButton.setVisibility(View.GONE);
+        copyPassButton.setVisibility(View.GONE);
+        pastePassButton.setVisibility(View.GONE);
+        pasteButton.setVisibility(View.GONE);
         sends.setVisibility(View.GONE);
         icon.setVisibility(View.VISIBLE);
         Ui.enter(icon, 0);
@@ -119,6 +134,11 @@ public class FloatingService extends Service {
         bubble.setVisibility(open ? View.GONE : View.VISIBLE);
         panel.setVisibility(open ? View.VISIBLE : View.GONE);
         passButton.setVisibility(open ? View.GONE : View.VISIBLE);
+        genButton.setVisibility(open ? View.GONE : View.VISIBLE);
+        nameButton.setVisibility(open ? View.GONE : View.VISIBLE);
+        copyPassButton.setVisibility(open ? View.GONE : View.VISIBLE);
+        pastePassButton.setVisibility(open ? View.GONE : View.VISIBLE);
+        pasteButton.setVisibility(open ? View.GONE : View.VISIBLE);
         if (sends != null) sends.setVisibility(open ? View.GONE : View.VISIBLE);
         Ui.enter(open ? panel : bubble, 0);
         // focusable only while open, so the keyboard and clipboard work
@@ -129,7 +149,7 @@ public class FloatingService extends Service {
     }
 
     // Android only lets a focused window read the clipboard, so take focus briefly.
-    private void sendClipboard(int column) {
+    private void readClipboard(java.util.function.Consumer<String> done) {
         if (sending) return;
         sending = true;
         params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
@@ -142,9 +162,82 @@ public class FloatingService extends Service {
             params.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
             wm.updateViewLayout(root, params);
             sending = false;
+            done.accept(value);
+        }, 300);
+    }
+
+    private void sendClipboard(int column) {
+        readClipboard(value -> {
             if (value.isEmpty()) toast("Copy something first");
             else Sheet.send(this, column, value);
-        }, 300);
+        });
+    }
+
+    // One tap: new unique name for the country and gender picked in the app, copied to the clipboard.
+    private void generateName() {
+        String n = Names.next(this);
+        if (n == null) { toast("All names used. Reset in the app"); return; }
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("name", n));
+        toast(n + " copied");
+    }
+
+    // Copies the next password from the app's pool, then removes it from the pool.
+    private void copyPoolPassword() {
+        try {
+            String p = Store.poolPeek(this);
+            if (p == null) { toast("Password pool is empty"); return; }
+            ClipData clip = ClipData.newPlainText("password", p);
+            PersistableBundle extras = new PersistableBundle();
+            extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+            clip.getDescription().setExtras(extras);
+            getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+            Store.poolDrop(this);
+            toast("Copied. " + Store.poolCount(this) + " left");
+        } catch (Exception e) { toast("Could not read pool"); }
+    }
+
+    // Types the next pool password into the focused box, then removes it from the pool.
+    private void pastePoolPassword() {
+        try {
+            String p = Store.poolPeek(this);
+            if (p == null) { toast("Password pool is empty"); return; }
+            if (!PasteService.fill(p)) {
+                toast("Tap a text box first, and enable PASS auto paste in the app");
+                return;
+            }
+            Store.poolDrop(this);
+            toast("Pasted. " + Store.poolCount(this) + " left");
+        } catch (Exception e) { toast("Could not read pool"); }
+    }
+
+    // Types the copied text into the focused box.
+    private void pasteClipboard() {
+        readClipboard(value -> {
+            if (value.isEmpty()) { toast("Nothing copied"); return; }
+            handler.postDelayed(() -> {
+                if (!PasteService.fill(value)) toast("Tap a text box first, and enable PASS auto paste in the app");
+            }, 200);
+        });
+    }
+
+    // One tap: copied secret key -> 6 digit code -> copied back to the clipboard.
+    private void quickGenerate() {
+        readClipboard(value -> {
+            if (value.isEmpty()) { toast("Copy the secret key first"); return; }
+            try {
+                key = Totp.decode(value);
+                input.setText(value);
+                update();
+                String code = Totp.code(key, System.currentTimeMillis() / 1000, 6);
+                getSystemService(ClipboardManager.class)
+                        .setPrimaryClip(ClipData.newPlainText("code", code));
+                toast(code + " copied");
+            } catch (IllegalArgumentException e) {
+                key = null;
+                update();
+                toast("Invalid key in clipboard");
+            }
+        });
     }
 
     private void fillPassword() {
