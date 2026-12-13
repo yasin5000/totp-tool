@@ -60,7 +60,18 @@ public class MainActivity extends Activity {
         Ui.add(floatCard, Ui.button(this, "Stop floating tool",
                 () -> stopService(new Intent(this, FloatingService.class))));
 
-        LinearLayout nameCard = section(root, "Name generator", 1);
+        LinearLayout toggleCard = section(root, "Floating buttons on/off", 1);
+        for (String[] t : FloatingService.TOGGLES) {
+            Switch sw = new Switch(this);
+            sw.setText(t[1]);
+            sw.setTextColor(Color.WHITE);
+            sw.setChecked(getSharedPreferences("floatbtn", 0).getBoolean(t[0], true));
+            sw.setOnCheckedChangeListener((v, on) ->
+                    getSharedPreferences("floatbtn", 0).edit().putBoolean(t[0], on).apply());
+            Ui.add(toggleCard, sw);
+        }
+
+        LinearLayout nameCard = section(root, "Name generator", 2);
         Spinner country = new Spinner(this);
         country.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Names.COUNTRIES));
         country.setSelection(Math.max(0, java.util.Arrays.asList(Names.COUNTRIES).indexOf(Names.country(this))));
@@ -74,7 +85,7 @@ public class MainActivity extends Activity {
         TextView nameView = Ui.text(this, "", 20, Color.WHITE);
         nameView.setTypeface(Typeface.DEFAULT_BOLD);
         Ui.add(nameCard, nameView);
-        TextView used = Ui.text(this, "Used names: " + Names.usedCount(this), 13, Ui.MUTED);
+        TextView used = Ui.text(this, "Used names: " + Names.usedCount(this) + "   Used Gmails: " + Names.usedMailCount(this), 13, Ui.MUTED);
         Runnable save = () -> Names.choose(this, (String) country.getSelectedItem(), (String) gender.getSelectedItem());
         AdapterView.OnItemSelectedListener listener = new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> p, android.view.View v, int i, long id) { save.run(); }
@@ -87,18 +98,28 @@ public class MainActivity extends Activity {
             String n = Names.next(this);
             if (n == null) { toast("All names used. Reset used names"); return; }
             nameView.setText(n);
-            used.setText("Used names: " + Names.usedCount(this));
+            used.setText("Used names: " + Names.usedCount(this) + "   Used Gmails: " + Names.usedMailCount(this));
             getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("name", n));
+            toast("Copied");
+        }));
+        Ui.add(nameCard, Ui.button(this, "Generate Gmail (auto copy)", () -> {
+            save.run();
+            String m = Names.gmail(this);
+            if (m == null) { toast("Could not make a new address"); return; }
+            nameView.setText(m);
+            used.setText("Used names: " + Names.usedCount(this) + "   Used Gmails: " + Names.usedMailCount(this));
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("gmail", m));
             toast("Copied");
         }));
         Ui.add(nameCard, Ui.button(this, "Reset used names", () -> {
             Names.resetUsed(this);
-            used.setText("Used names: 0");
+            Names.resetMail(this);
+            used.setText("Used names: 0   Used Gmails: 0");
             toast("Reset");
         }));
         Ui.add(nameCard, used);
 
-        LinearLayout sheetCard = section(root, "Google Sheet", 2);
+        LinearLayout sheetCard = section(root, "Google Sheet", 3);
         EditText link = Ui.input(this, "Paste Apps Script link (.../exec)");
         link.setText(Sheet.url(this));
         Ui.add(sheetCard, link);
@@ -118,7 +139,7 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0, -2, 1));
         Ui.add(sheetCard, change);
 
-        LinearLayout passCard = section(root, "Password", 3);
+        LinearLayout passCard = section(root, "Password", 4);
         EditText pass = Ui.input(this, "Password");
         pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         try { pass.setText(Store.get(this, "password", "")); }
@@ -131,7 +152,7 @@ public class MainActivity extends Activity {
         Ui.add(passCard, Ui.button(this, "Enable PASS auto paste",
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
 
-        LinearLayout poolCard = section(root, "Password pool", 4);
+        LinearLayout poolCard = section(root, "Password pool", 5);
         EditText pool = Ui.input(this, "Passwords, one per line");
         pool.setSingleLine(false);
         pool.setMinLines(3);
@@ -155,7 +176,7 @@ public class MainActivity extends Activity {
         Ui.add(poolCard, poolLeft);
         showPool();
 
-        LinearLayout codeCard = section(root, "Authenticator", 5);
+        LinearLayout codeCard = section(root, "Authenticator", 6);
         Button add = Ui.button(this, "+ Add account", this::showAdd);
         Ui.add(codeCard, add);
         timer = Ui.text(this, "", 13, Ui.MUTED);

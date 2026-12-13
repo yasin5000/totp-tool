@@ -22,3 +22,9 @@ URL টা কাউকে দেবেন না, GitHub এও রাখবে
 
 ## Password pool
 অ্যাপের Password pool এ এক লাইনে একটা করে password দিয়ে Add to pool চাপুন। floating এ COPY PASS = পরের password copy, PASTE PASS = পরের password focused box এ বসায়। ব্যবহার হলে সেটা pool থেকে মুছে যায়।
+
+## Floating buttons on/off
+অ্যাপের "Floating buttons on/off" এ switch দিয়ে যে button লাগবে না সেটা বন্ধ করুন। সাথে সাথে floating এ কাজ করে।
+
+## Gmail
+GENERATE GMAIL = নতুন unique gmail address বানিয়ে auto copy (একবার হলে আর হবে না)। PASTE GMAIL = শেষ বানানো address focused box এ বসায়। Reset used names চাপলে নাম ও gmail দুটোর history মুছে যায়।

@@ -84,5 +84,29 @@ final class Names {
         return name;
     }
 
+    static int usedMailCount(Context c) { return prefs(c).getStringSet("usedMail", new HashSet<>()).size(); }
+    static void resetMail(Context c) { prefs(c).edit().remove("usedMail").apply(); }
+    static String lastMail(Context c) { return prefs(c).getString("lastMail", ""); }
+
+    /** New Gmail address from names of the saved country and gender. Never repeats. */
+    static synchronized String gmail(Context c) {
+        String[][] d = DATA.get(country(c));
+        if (d == null) d = DATA.get(COUNTRIES[0]);
+        String[] firsts = "Female".equals(gender(c)) ? d[1] : d[0], lasts = d[2];
+        Set<String> used = new HashSet<>(prefs(c).getStringSet("usedMail", new HashSet<>()));
+        for (int tries = 0; tries < 1000; tries++) {
+            String f = firsts[RND.nextInt(firsts.length)].toLowerCase(Locale.ROOT);
+            String l = lasts[RND.nextInt(lasts.length)].toLowerCase(Locale.ROOT);
+            String sep = RND.nextBoolean() ? "." : "";
+            String user = f + sep + l + (100 + RND.nextInt(9900));
+            if (user.length() > 30 || used.contains(user)) continue;
+            used.add(user);
+            String mail = user + "@gmail.com";
+            prefs(c).edit().putStringSet("usedMail", used).putString("lastMail", mail).apply();
+            return mail;
+        }
+        return null;
+    }
+
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("names", 0); }
 }

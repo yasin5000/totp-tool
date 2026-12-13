@@ -15,7 +15,7 @@ public class FloatingService extends Service {
     private WindowManager.LayoutParams params;
     private LinearLayout root, panel, sends;
     private boolean sending;
-    private Button bubble, passButton, genButton, nameButton, pasteButton, copyPassButton, pastePassButton, icon;
+    private Button bubble, passButton, genButton, nameButton, pasteButton, copyPassButton, pastePassButton, mailButton, pasteMailButton, icon;
     private EditText input;
     private TextView codeView, timerView;
     private byte[] key;
@@ -84,6 +84,8 @@ public class FloatingService extends Service {
         genButton = button("OTP", this::quickGenerate);
         nameButton = button("GENERATE", this::generateName);
         pasteButton = button("PASTE", this::pasteClipboard);
+        mailButton = button("GENERATE GMAIL", this::generateGmail);
+        pasteMailButton = button("PASTE GMAIL", this::pasteGmail);
         copyPassButton = button("COPY PASS", this::copyPoolPassword);
         pastePassButton = button("PASTE PASS", this::pastePoolPassword);
         icon = button("\uD83D\uDD11", () -> expand(false));
@@ -99,6 +101,8 @@ public class FloatingService extends Service {
         root.addView(bubble);
         root.addView(passButton);
         root.addView(nameButton);
+        root.addView(mailButton);
+        root.addView(pasteMailButton);
         root.addView(copyPassButton);
         root.addView(pastePassButton);
         root.addView(pasteButton);
@@ -112,34 +116,48 @@ public class FloatingService extends Service {
         }
         root.addView(sends);
         wm.addView(root, params);
+        setCollapsed(true);
+        getSharedPreferences("floatbtn", 0).registerOnSharedPreferenceChangeListener(toggleListener);
         handler.post(tick);
     }
 
+    static final String[][] TOGGLES = {
+        {"code", "CODE (code panel)"}, {"generate", "GENERATE (name)"}, {"paste", "PASTE"},
+        {"copypass", "COPY PASS"}, {"pastepass", "PASTE PASS"}, {"pass", "PASS (saved password)"},
+        {"otp", "OTP"}, {"gmail", "GENERATE GMAIL"}, {"pastegmail", "PASTE GMAIL"}, {"send", "SEND buttons"}};
+
+    private boolean on(String key) { return getSharedPreferences("floatbtn", 0).getBoolean(key, true); }
+
+    // Shows the collapsed buttons that are switched on in the app. With none on, a small key stays.
+    private void setCollapsed(boolean show) {
+        View[] views = {bubble, nameButton, pasteButton, copyPassButton, pastePassButton, passButton, genButton, mailButton, pasteMailButton, sends};
+        boolean any = false;
+        for (int i = 0; i < views.length; i++) {
+            boolean v = show && on(TOGGLES[i][0]);
+            if (views[i] != null) views[i].setVisibility(v ? View.VISIBLE : View.GONE);
+            any |= v;
+        }
+        if (show && !any) icon.setVisibility(View.VISIBLE);
+    }
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener toggleListener = (p, k) -> {
+        if (root != null && panel.getVisibility() != View.VISIBLE && icon.getVisibility() != View.VISIBLE) {
+            icon.setVisibility(View.GONE);
+            setCollapsed(true);
+        }
+    };
+
     private void hide() {
         expand(false);
-        bubble.setVisibility(View.GONE);
-        passButton.setVisibility(View.GONE);
-        genButton.setVisibility(View.GONE);
-        nameButton.setVisibility(View.GONE);
-        copyPassButton.setVisibility(View.GONE);
-        pastePassButton.setVisibility(View.GONE);
-        pasteButton.setVisibility(View.GONE);
-        sends.setVisibility(View.GONE);
+        setCollapsed(false);
         icon.setVisibility(View.VISIBLE);
         Ui.enter(icon, 0);
     }
 
     private void expand(boolean open) {
         icon.setVisibility(View.GONE);
-        bubble.setVisibility(open ? View.GONE : View.VISIBLE);
         panel.setVisibility(open ? View.VISIBLE : View.GONE);
-        passButton.setVisibility(open ? View.GONE : View.VISIBLE);
-        genButton.setVisibility(open ? View.GONE : View.VISIBLE);
-        nameButton.setVisibility(open ? View.GONE : View.VISIBLE);
-        copyPassButton.setVisibility(open ? View.GONE : View.VISIBLE);
-        pastePassButton.setVisibility(open ? View.GONE : View.VISIBLE);
-        pasteButton.setVisibility(open ? View.GONE : View.VISIBLE);
-        if (sends != null) sends.setVisibility(open ? View.GONE : View.VISIBLE);
+        setCollapsed(!open);
         Ui.enter(open ? panel : bubble, 0);
         // focusable only while open, so the keyboard and clipboard work
         if (open) params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
@@ -208,6 +226,24 @@ public class FloatingService extends Service {
             Store.poolDrop(this);
             toast("Pasted. " + Store.poolCount(this) + " left");
         } catch (Exception e) { toast("Could not read pool"); }
+    }
+
+    // New unique Gmail address, copied to the clipboard.
+    private void generateGmail() {
+        String m = Names.gmail(this);
+        if (m == null) { toast("Could not make a new address"); return; }
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("gmail", m));
+        toast(m + " copied");
+    }
+
+    // Types the last generated Gmail address into the focused box.
+    private void pasteGmail() {
+        String m = Names.lastMail(this);
+        if (m.isEmpty()) { toast("Generate a Gmail first"); return; }
+        if (!PasteService.fill(m)) {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("gmail", m));
+            toast("Copied. Long press the box to paste (or enable PASS auto paste in the app)");
+        }
     }
 
     // Types the copied text into the focused box.
@@ -330,6 +366,7 @@ public class FloatingService extends Service {
 
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        getSharedPreferences("floatbtn", 0).unregisterOnSharedPreferenceChangeListener(toggleListener);
         if (root != null) wm.removeView(root);
         super.onDestroy();
     }
